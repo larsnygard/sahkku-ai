@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 RUN=blanka4
 INIT=engines/blanka3-nn.pt
 CYCLES=8
-HOURS=8
+HOURS=4
 GAMES=400
 SIMS=45
 STEPS=900
