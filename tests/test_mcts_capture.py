@@ -80,6 +80,28 @@ def rig(v=3, soldiers=3):
     return None, None
 
 
+def check_predictor_rows():
+    """Predictor utan CUDA-graf skal berre køyre nettet på radene i bruk
+    (før: heile bufferen à 64 rader for 8 blad — 8× treigare sjølvspel)."""
+    import torch
+    from sahkku_ai.model import Net
+    from sahkku_ai.fastplay import Predictor
+    torch.manual_seed(0)
+    net = Net(ch=8, blocks=1, fc=16).eval()
+    seen = []
+    net.register_forward_hook(lambda m, inp, out: seen.append(inp[0].shape[0]))
+    pred = Predictor(net, "cpu", 64)
+    states = [rig(v)[0] for v in (1, 2, 3)]
+    pol, val = pred.predict(states)
+    check(seen == [3], f"Predictor køyrer nettet på 3 rader, ikkje bufferen ({seen})")
+    x = torch.stack([torch.from_numpy(FT.encode_state(s)[0].reshape(-1)) for s in states])
+    g = torch.stack([torch.from_numpy(FT.encode_state(s)[1]) for s in states])
+    with torch.no_grad():
+        p2, v2 = net(x, g)
+    check(np.allclose(pol, p2.numpy(), atol=1e-5) and np.allclose(val, v2.numpy(), atol=1e-5),
+          "Predictor gjev same svar som nettet direkte")
+
+
 def main():
     cfg = {"sims": 25, "c_puct": 1.6, "leaf_batch": 8, "temp": 1.0,
            "noise_alpha": 0.0, "noise_eps": 0.0, "rollouts": 8, "prior_eps": 0.2,
@@ -102,6 +124,8 @@ def main():
         took = (mv["pid"] == cap["pid"] and E.move_dest(st, mv) == E.move_dest(st, cap))
         check(took, f"v{v}: MCTS tok dronningkapselen (π={pi[pick]:.2f}), ikkje eit roleg trekk")
         check(pi[pick] > 0.5, f"v{v}: kapselen fekk klårt fleirtal av vitjingane (π={pi[pick]:.2f})")
+
+    check_predictor_rows()
 
     print(f"MCTS-KAPSELTEST OK: {len(OK)} sjekkar")
     for m in OK:

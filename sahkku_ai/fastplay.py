@@ -85,7 +85,10 @@ class Predictor:
                 self.graph.replay()
                 pol, val = self.pol, self.val
             else:
-                pol, val = self.net(self.x, self.g)
+                # Berre dei m radene i bruk: CUDA-grafen krev fast form, men
+                # utan graf (CPU/MPS) kosta heile bufferen (B=64) 8× meir enn
+                # dei 8 blada MCTS sender — 99 % av sjølvspeltida på CPU.
+                pol, val = self.net(self.x[:m], self.g[:m])
             out_p[start:start + m] = pol[:m].detach().cpu().numpy()
             out_v[start:start + m] = val[:m].detach().cpu().numpy()
         return out_p, out_v
