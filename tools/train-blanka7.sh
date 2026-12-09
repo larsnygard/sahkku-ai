@@ -27,6 +27,13 @@ CYCLES=6
 GAMES=300
 WORKERS=${WORKERS:-10}
 DEVICE=${DEVICE:-cpu}
+# Treningssteget på Apple-GPU-en når ho finst (M2 Pro: 51 ms mot 601 ms per
+# steg à 256). Sjølvspelet blir på CPU: batchar på 8 blad er raskare der.
+if [ -z "${TRAIN_DEVICE:-}" ]; then
+  TRAIN_DEVICE=$DEVICE
+  "$PY" -c 'import sys,torch; sys.exit(0 if torch.backends.mps.is_available() else 1)' \
+    2>/dev/null && TRAIN_DEVICE=mps
+fi
 BENCH=40
 INIT=engines/blanka3-nn.pt
 
@@ -48,11 +55,11 @@ say "side symmetry + value targets (tests/test_side_flip.py)"
 # Éin tråd per arbeidar: med fleire kjempar dei om kjernane (målt på M2 Pro:
 # 0.3 → 2.9 parti/min totalt med 10 arbeidarar).
 export OMP_NUM_THREADS=1
-say "training blanka7: $CYCLES cycles × $GAMES games, $WORKERS workers, $DEVICE"
+say "training blanka7: $CYCLES cycles × $GAMES games, $WORKERS workers, self-play $DEVICE, training $TRAIN_DEVICE"
 "$PY" -m sahkku_ai.pipeline --run blanka7 --cycles "$CYCLES" --games "$GAMES" \
   --workers "$WORKERS" --sims 45 --leaf-batch 8 \
   --steps 900 --batch 256 --lr 3e-4 --warmup 100 --window 4 \
-  --ch 64 --blocks 6 --fc 128 --device "$DEVICE" --init "$INIT" \
+  --ch 64 --blocks 6 --fc 128 --device "$DEVICE" --train-device "$TRAIN_DEVICE" --init "$INIT" \
   --nesseby --nesseby-fraction 0.5 \
   --train-opponent classic3 --train-opponent-level 3 --opponent-fraction 0.5 \
   --z-blend 0.75 --z-clip 0.9 --side-aug --explore-plies 16 --roll-samples \

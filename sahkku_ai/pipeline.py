@@ -192,7 +192,8 @@ def run_loop(args):
         else:
             train_net(f"{run}_c{cycle}", shard_expr, init=net_path,
                       steps=args.steps, batch=args.batch, lr=args.lr,
-                      wd=args.wd, warmup=args.warmup, device=args.device,
+                      wd=args.wd, warmup=args.warmup,
+                      device=args.train_device or args.device,
                       seed=args.seed, log_every=args.log_every,
                       save_every=args.save_every,
                       extra=human_shard, extra_weight=args.human_weight)
@@ -362,6 +363,10 @@ def main():
     ap.add_argument("--blocks", type=int, default=6)
     ap.add_argument("--fc", type=int, default=128)
     ap.add_argument("--device", default="cuda")
+    ap.add_argument("--train-device", dest="train_device", default=None,
+                    help="device for the training step only (default: --device). "
+                         "E.g. self-play on cpu, training on mps: MCTS leaf batches "
+                         "are too small for the Apple GPU, the 256-batch train step is not")
     ap.add_argument("--seed", type=int, default=13)
     ap.add_argument("--init", default=None, help="checkpoint to start from")
     ap.add_argument("--spg", default=None, help="folder with .spg collections (optional)")
