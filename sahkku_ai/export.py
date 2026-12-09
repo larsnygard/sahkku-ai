@@ -23,7 +23,8 @@ def tensor_b64(t):
     return base64.b64encode(a.tobytes()).decode("ascii")
 
 
-def export(net_path, out_prefix, quant="fp32", name="SahkkuNN 1.0", material=False):
+def export(net_path, out_prefix, quant="fp32", name="SahkkuNN 1.0", material=False,
+           turn_search=False):
     net = Net.load(net_path, map_location="cpu")
     sd = net.state_dict()
     blobs, shapes = {}, {}
@@ -62,6 +63,8 @@ def export(net_path, out_prefix, quant="fp32", name="SahkkuNN 1.0", material=Fal
         from .materials import MATERIALS
         mat = json.dumps(MATERIALS)
         src = src.replace("/*§MATERIAL§*/MAT_DEFAULT", mat)
+    if turn_search:
+        src = src.replace("var TURN_SEARCH = 0;", "var TURN_SEARCH = 1;", 1)
     rpath = out_prefix + ".js"
     with open(rpath, "w", encoding="utf-8") as f:
         f.write(src)
@@ -77,7 +80,9 @@ if __name__ == "__main__":
     ap.add_argument("--quant", default="fp32")
     ap.add_argument("--name", default="SahkkuNN 1.0",
                     help="S-UCI-id, t.d. «AIL0.1»")
+    ap.add_argument("--turn-search", action="store_true",
+                    help="search the whole turn by default (S-UCI option TurnSearch)")
     ap.add_argument("--material", action="store_true",
                     help="bake MATERIALS (materials.py) inn som standard i motoren")
     a = ap.parse_args()
-    export(a.net, a.out, a.quant, a.name, a.material)
+    export(a.net, a.out, a.quant, a.name, a.material, a.turn_search)

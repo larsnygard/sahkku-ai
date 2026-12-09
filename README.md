@@ -350,6 +350,14 @@ for eit nytt nett inneheld dei.
 | `Debug` | check | false | `info string` med verdi per trekk |
 | `Lookahead` | spin 0–12 | **4** | 1-ply verdilookahead over de k+1 beste policy-trekkene |
 | `Deep` | spin 0–4 | 0 | 2-ply: hvert kandidattrekk scores med det **verste** motstanderen kan gjøre mot oss blant hans m beste svar. Koster ~2× per trekk (målt 1,05 s → 1,68 s med m=2). **Målt dårligere: 20 % (6–24) mot samme vekter uten Deep**, så den er av som standard — verdinettet er for svakt til å bære minimax, og pessimismen gjør spillet passivt. Beholdt som option for forsøk med sterkere verdinett. |
+| `TurnSearch` | check | false (`export --turn-search` gjer det til true) | søk over **heile turen** (X + III + II): alle trekkfølgjer, policy-ordna med breidd `TurnWidth`, slag alltid med; sluttstillinga (motstandaren skal kaste) vert verdsett av verdinettet. Krev eit nett trena med `--roll-samples` — med eldre nett (BLANKA.3) gav det ingen gevinst (1/40 mot 3/40 mot FLOKK L3 klassisk) |
+| `TurnWidth` | string | `8,4,3` | breidd per trekk i turen |
+| `TurnNodes` | spin 20–20000 | 400 | tak på nett-evalueringar per trekk |
+| `TurnOpp` | spin 0–12 | 0 | for dei N beste turane: snitt over motstandaren sine 20 kastklassar (grådig svar). Dyrt (~80 evalueringar per kandidat) |
+
+Forward-passet i JS fald BatchNorm inn i konvolusjonane ved lasting og køyrer
+ei greinlaus indre løkke: **66 → 13 ms** per evaluering for 64×6 (M2 Pro,
+Node), Δpolicy < 1e-5 mot den gamle koden.
 
 `Lookahead` er ikke pynt: verdinettet blir trent, men policy-hodet alene bruker
 det ikke. Med `k=4` spilles de fem beste policy-trekkene på en klon av den ekte

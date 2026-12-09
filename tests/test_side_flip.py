@@ -136,8 +136,8 @@ def check_augmented_value_targets():
     from sahkku_ai import selfplay as SP
     base = {"sims": 4, "leaf_batch": 4, "c_puct": 1.6, "temp": 1.0,
             "noise_alpha": 0.0, "noise_eps": 0.0, "queen_delay": -1,
-            "max_plies": 400, "side_aug": True, "z_blend": 1.0, "z_clip": 1.0,
-            "opponent": "punisher"}
+            "max_plies": 400, "side_aug": True, "z_blend": 0.75, "z_clip": 1.0,
+            "opponent": "punisher", "roll_samples": True}
     for name, play in (("sjølvspel", SP.play_selfplay_game),
                        ("mot motstandar", SP.play_vs_opponent)):
         for seed in range(20):
@@ -150,7 +150,11 @@ def check_augmented_value_targets():
         assert len(out) % 2 == 0 and out
         bad = sum(1 for i in range(0, len(out), 2)
                   if float(out[i][3]) != float(out[i + 1][3]))
-        print(f"{name}: {len(out) // 2} par, {bad} med ulik z")
+        rolls = [o for o in out if not o[2].any()]
+        if not rolls or any(abs(float(o[3])) != 1.0 for o in rolls):
+            print(f"FEIL: {name}: kast-fase-prøvene manglar eller har ikkje reint utfall")
+            sys.exit(1)
+        print(f"{name}: {len(out) // 2} par ({len(rolls) // 2} kast-fase), {bad} med ulik z")
         if bad:
             print(f"FEIL: {name}: spegla prøver har anna verdimål enn originalen")
             sys.exit(1)

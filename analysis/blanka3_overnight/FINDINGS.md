@@ -206,3 +206,14 @@ dry-køyringa skriv no heile pipeline-kommandoen med alle P1–P3-faga.
 `tests/test_budget` slost med parallelle sim-jobbar — grønt åleine og grønt
 i reint kjøyr av heile suiten.
 
+## 6. Etterpå: P3 gav BLANKA.4 feil verdimål (2026-12-09)
+
+Side-augmenteringa skreiv dei spegla prøvene med `outcome_idx = 1 - st.turn`
+og samanlikna med vinnaren i det USPEGLA partiet. Spegelen byter både sida og
+vinnaren, so utfallet frå sida-i-trekket sin POV er UENDRA — men koden snudde
+det. Med `--z-blend 0.75` fekk dermed halvparten av BLANKA.4-prøvene
+`z ≈ −0.75·utfall`. Retta i `selfplay.py`; `tests/test_side_flip.py` spelar no
+ekte MCTS-parti og krev lik z for kvart par (var 23/23 ulike før rettinga).
+BLANKA.4 (c8) er trena på dei øydelagde dataa — neste økt (`tools/train-blanka7.sh`,
+BLANKA.7) startar difor frå BLANKA.3.
+

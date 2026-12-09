@@ -89,6 +89,8 @@ while [ $# -gt 0 ]; do
     --train-opponent-level) OPPLVL="$2"; shift 2 ;;
     --opponent-fraction) OPPFRAC="$2"; shift 2 ;;
     --z-blend) ZBLEND="$2"; shift 2 ;;
+    --explore-plies) EXPLORE="$2"; shift 2 ;;
+    --roll-samples) ROLLS="1"; shift ;;
     --z-clip) ZCLIP="$2"; shift 2 ;;
     --side-aug) SIDEAUG="1"; shift ;;
     --hand-style)  HAND="$2"; shift 2 ;;
@@ -333,6 +335,8 @@ fi
 [ -z "${OPPLVL:-}" ] || CMD+=(--train-opponent-level "$OPPLVL")
 [ -z "${OPPFRAC:-}" ] || CMD+=(--opponent-fraction "$OPPFRAC")
 [ "${ZBLEND:-1.0}" = "1.0" ] || CMD+=(--z-blend "$ZBLEND")
+[ "${EXPLORE:-0}" = "0" ] || CMD+=(--explore-plies "$EXPLORE")
+[ -z "${ROLLS:-}" ] || CMD+=(--roll-samples)
 [ "${ZCLIP:-1.0}" = "1.0" ] || CMD+=(--z-clip "$ZCLIP")
 [ "${SIDEAUG:-}" = "1" ] && CMD+=(--side-aug)
 [ -z "$HAND" ] || CMD+=(--hand-style "$HAND")

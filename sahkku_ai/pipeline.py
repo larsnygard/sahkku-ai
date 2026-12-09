@@ -176,7 +176,9 @@ def run_loop(args):
                             hand_style=args.hand_style,
                             z_blend=args.z_blend,
                             z_clip=args.z_clip,
-                            side_aug=args.side_aug)
+                            side_aug=args.side_aug,
+                            explore_plies=args.explore_plies,
+                            roll_samples=args.roll_samples)
 
         # -- 2. train ---------------------------------------------------
         pats = [os.path.join(rundir, f"cycle{c}", "*.npz")
@@ -327,6 +329,12 @@ def main():
                          "mirrored 180° with the owners swapped (symmetry.py, proven "
                          "by tests/test_side_flip.py) — the net learns the Giera side "
                          "from the Menn side's data. Doubles the samples")
+    ap.add_argument("--explore-plies", dest="explore_plies", type=int, default=0,
+                    help="self-play samples the played move from pi (not argmax) "
+                         "for the first N plies — opening variety. 0 = old behaviour")
+    ap.add_argument("--roll-samples", dest="roll_samples", action="store_true",
+                    help="also record value-only samples at turn start (no dice yet) — "
+                         "the end-of-turn positions the JS engine's turn search scores")
     ap.add_argument("--styles", action="store_true",
                     help="tactic duels: one side plays 'few' or 'kingfwd' "
                          "against 'many' or 'kingguard' (see selfplay.PAIRS)")

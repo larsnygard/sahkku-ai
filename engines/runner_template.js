@@ -253,37 +253,73 @@ function b64F32(b64) {
   for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
   return new Float32Array(a.buffer);
 }
-var EPS = 1e-5, CFG = null, T = null;
+var EPS = 1e-5, CFG = null, T = null, FOLD = null;
 function loadWeights(w) {
   CFG = w.meta.cfg;
   T = {};
   Object.keys(w.tensors).forEach(function (k) { T[k] = b64F32(w.tensors[k]); });
+  foldAll();
 }
-function conv2d(x, W, b, inC, outC, H, Wd, kh, kw, pad, out) {
-  var oH = H + 2 * pad - kh + 1, oW = Wd + 2 * pad - kw + 1;
+// BatchNorm (eval-modus) er ein affin transform per kanal, so han kan faldast
+// inn i konvolusjonen føre: W' = W·sc, b' = b·sc + sh. Same matematikk, men
+// éin pass over aktiveringane i staden for to.
+function foldConv(wKey, bKey, bnPfx, inC, outC, k) {
+  var W = T[wKey], b = bKey ? T[bKey] : null;
+  var g = T[bnPfx + '.weight'], be = T[bnPfx + '.bias'];
+  var mu = T[bnPfx + '.running_mean'], va = T[bnPfx + '.running_var'];
+  var n = inC * k * k, W2 = new Float64Array(outC * n), b2 = new Float64Array(outC);
   for (var oc = 0; oc < outC; oc++) {
-    var wb = oc * inC * kh * kw;
-    for (var oh = 0; oh < oH; oh++) for (var ow = 0; ow < oW; ow++) {
-      var s = b ? b[oc] : 0;
-      for (var ic = 0; ic < inC; ic++) for (var a = 0; a < kh; a++) {
-        var ih = oh + a - pad;
-        if (ih < 0 || ih >= H) continue;
-        for (var bb = 0; bb < kw; bb++) {
-          var iw = ow + bb - pad;
-          if (iw < 0 || iw >= Wd) continue;
-          s += W[wb + ic * kh * kw + a * kw + bb] * x[(ic * H + ih) * Wd + iw];
+    var sc = g[oc] / Math.sqrt(va[oc] + EPS);
+    for (var i = 0; i < n; i++) W2[oc * n + i] = W[oc * n + i] * sc;
+    b2[oc] = (b ? b[oc] : 0) * sc + (be[oc] - mu[oc] * sc);
+  }
+  return { W: W2, b: b2, inC: inC, outC: outC, k: k };
+}
+function foldAll() {
+  var ch = CFG.ch;
+  FOLD = { inp: foldConv('inp.weight', null, 'inp_bn', N_PLANES, ch, 3), trunk: [] };
+  for (var i = 0; i < CFG.blocks; i++) {
+    var p = 'trunk.' + i;
+    FOLD.trunk.push([foldConv(p + '.c1.weight', null, p + '.b1', ch, ch, 3),
+                     foldConv(p + '.c2.weight', null, p + '.b2', ch, ch, 3)]);
+  }
+  FOLD.pol = foldConv('pol_conv.weight', 'pol_conv.bias', 'pol_bn', ch, 8, 1);
+  FOLD.val = foldConv('val_conv.weight', 'val_conv.bias', 'val_bn', ch, 4, 1);
+}
+// 3×15-brett, padding 1 (k=3) eller 0 (k=1). Den indre løkka går over ei
+// samanhengande rad utan greinsjekk; akkumulering i float64 som før.
+var BH = 3, BW = 15, BHW = 45;
+function convFast(x, F, out) {
+  var W = F.W, inC = F.inC, outC = F.outC, k = F.k, kk = k * k, n = inC * kk;
+  for (var oc = 0; oc < outC; oc++) {
+    var ob = oc * BHW, bias = F.b[oc];
+    for (var j = 0; j < BHW; j++) out[ob + j] = bias;
+    var wb = oc * n;
+    for (var ic = 0; ic < inC; ic++) {
+      var xb = ic * BHW;
+      if (k === 1) {
+        var w0 = W[wb + ic];
+        for (var j2 = 0; j2 < BHW; j2++) out[ob + j2] += w0 * x[xb + j2];
+        continue;
+      }
+      var wi = wb + ic * 9;
+      for (var a = 0; a < 3; a++) {
+        for (var oh = 0; oh < BH; oh++) {
+          var ih = oh + a - 1;
+          if (ih < 0 || ih >= BH) continue;
+          var orow = ob + oh * BW, irow = xb + ih * BW;
+          var wl = W[wi + a * 3], wm = W[wi + a * 3 + 1], wr = W[wi + a * 3 + 2];
+          // ow=0: berre midt+høgre; ow=14: berre venstre+midt
+          out[orow] += wm * x[irow] + wr * x[irow + 1];
+          for (var ow = 1; ow < BW - 1; ow++) {
+            out[orow + ow] += wl * x[irow + ow - 1] + wm * x[irow + ow] + wr * x[irow + ow + 1];
+          }
+          out[orow + BW - 1] += wl * x[irow + BW - 2] + wm * x[irow + BW - 1];
         }
       }
-      out[(oc * oH + oh) * oW + ow] = s;
     }
   }
   return out;
-}
-function bn2d(t, gamma, beta, mean, varc, ch, hw) {
-  for (var c = 0; c < ch; c++) {
-    var sc = gamma[c] / Math.sqrt(varc[c] + EPS), sh = beta[c] - mean[c] * sc;
-    for (var i = 0; i < hw; i++) t[c * hw + i] = t[c * hw + i] * sc + sh;
-  }
 }
 function reluInplace(t) { for (var i = 0; i < t.length; i++) if (t[i] < 0) t[i] = 0; return t; }
 function linear(t, W, b, nIn, nOut) {
@@ -295,40 +331,35 @@ function linear(t, W, b, nIn, nOut) {
   }
   return o;
 }
-function bn(pfx, ch) {
-  return [T[pfx + '.weight'], T[pfx + '.bias'], T[pfx + '.running_mean'], T[pfx + '.running_var']];
-}
-function netForward(planes, glob) {
-  var ch = CFG.ch, hw = 45;
-  var x = new Float32Array(ch * hw);
-  conv2d(planes, T['inp.weight'], null, N_PLANES, ch, 3, 15, 3, 3, 1, x);
-  var b0 = bn('inp_bn', ch); bn2d(x, b0[0], b0[1], b0[2], b0[3], ch, hw);
-  reluInplace(x);
-  for (var i = 0; i < CFG.blocks; i++) {
-    var pfx = 'trunk.' + i, hw2 = ch * hw;
-    var y = new Float32Array(hw2), y2 = new Float32Array(hw2);
-    conv2d(x, T[pfx + '.c1.weight'], null, ch, ch, 3, 15, 3, 3, 1, y);
-    var b1 = bn(pfx + '.b1', ch); bn2d(y, b1[0], b1[1], b1[2], b1[3], ch, hw);
-    reluInplace(y);
-    conv2d(y, T[pfx + '.c2.weight'], null, ch, ch, 3, 15, 3, 3, 1, y2);
-    var b2 = bn(pfx + '.b2', ch); bn2d(y2, b2[0], b2[1], b2[2], b2[3], ch, hw);
-    for (var k = 0; k < hw2; k++) x[k] = y2[k] + x[k];
-    reluInplace(x);
+var BUF = null;
+function netForward(planes, glob, valueOnly) {
+  var ch = CFG.ch, hw = BHW, n = ch * hw, k;
+  if (!BUF || BUF.n !== n) {
+    BUF = { n: n, x: new Float64Array(n), y: new Float64Array(n), y2: new Float64Array(n),
+            p: new Float64Array(8 * hw), v: new Float64Array(4 * hw) };
   }
-  var ph = 8 * hw, pt2 = new Float32Array(ph);
-  conv2d(x, T['pol_conv.weight'], T['pol_conv.bias'], ch, 8, 3, 15, 1, 1, 0, pt2);
-  var pb = bn('pol_bn', 8); bn2d(pt2, pb[0], pb[1], pb[2], pb[3], 8, hw);
-  reluInplace(pt2);
-  var pcat = new Float32Array(ph + N_GLOBAL);
-  pcat.set(pt2); pcat.set(glob, ph);
-  var p1 = reluInplace(linear(pcat, T['pol_fc.weight'], T['pol_fc.bias'], ph + N_GLOBAL, CFG.fc));
-  var policy = linear(p1, T['pol_out.weight'], T['pol_out.bias'], CFG.fc, SPEC_BASE + 2);
-  var vh = 4 * hw, vt = new Float32Array(vh);
-  conv2d(x, T['val_conv.weight'], T['val_conv.bias'], ch, 4, 3, 15, 1, 1, 0, vt);
-  var vb = bn('val_bn', 4); bn2d(vt, vb[0], vb[1], vb[2], vb[3], 4, hw);
-  reluInplace(vt);
+  var x = BUF.x, y = BUF.y, y2 = BUF.y2;
+  convFast(planes, FOLD.inp, x);
+  for (k = 0; k < n; k++) if (x[k] < 0) x[k] = 0;
+  for (var i = 0; i < CFG.blocks; i++) {
+    convFast(x, FOLD.trunk[i][0], y);
+    for (k = 0; k < n; k++) if (y[k] < 0) y[k] = 0;
+    convFast(y, FOLD.trunk[i][1], y2);
+    for (k = 0; k < n; k++) { var s = y2[k] + x[k]; x[k] = s < 0 ? 0 : s; }
+  }
+  var policy = null;
+  if (!valueOnly) {
+    var ph = 8 * hw, pt2 = convFast(x, FOLD.pol, BUF.p);
+    var pcat = new Float32Array(ph + N_GLOBAL);
+    for (k = 0; k < ph; k++) pcat[k] = pt2[k] < 0 ? 0 : pt2[k];
+    pcat.set(glob, ph);
+    var p1 = reluInplace(linear(pcat, T['pol_fc.weight'], T['pol_fc.bias'], ph + N_GLOBAL, CFG.fc));
+    policy = linear(p1, T['pol_out.weight'], T['pol_out.bias'], CFG.fc, SPEC_BASE + 2);
+  }
+  var vh = 4 * hw, vt = convFast(x, FOLD.val, BUF.v);
   var vcat = new Float32Array(vh + N_GLOBAL);
-  vcat.set(vt); vcat.set(glob, vh);
+  for (k = 0; k < vh; k++) vcat[k] = vt[k] < 0 ? 0 : vt[k];
+  vcat.set(glob, vh);
   var v1 = reluInplace(linear(vcat, T['val_fc1.weight'], T['val_fc1.bias'], vh + N_GLOBAL, CFG.fc));
   var vf = linear(v1, T['val_fc2.weight'], T['val_fc2.bias'], CFG.fc, 1);
   return { policy: policy, value: Math.tanh(vf[0]) };
@@ -777,6 +808,185 @@ function scoreSearch(stF, root, depth, nodeTak) {
   return searchPos(stF, root, Math.max(1, depth), -Infinity, Infinity);
 }
 
+// ---- TURSØK: heile turen (opptil tre trekk) før verdinettet dømmer -------
+// pick() med LA ser berre eitt trekk fram, men ein tur er X + III + II. Eit
+// trekk som ser fint ut åleine kan la dronninga stå i slag når turen er
+// ferdig. Her vert alle trekkfylgjer i turen spela ut (policy-ordna, breidd
+// TURN_W[djupn], slag alltid med) og sluttstillinga — der motstandaren skal
+// kaste — verdsett av verdihovudet. Det er same «0-ply» som backgammon-motorar
+// brukar: terningane til motstandaren ligg implisitt i verdien.
+var TURN_SEARCH = 0;        // på: setoption name TurnSearch value true
+var TURN_W = [8, 4, 3];
+var TURN_NODES = 400;      // tak på nett-evalueringar per trekk
+var TURN_OPP = 0;          // >0: snitt over motstandarens 64 kast for dei N beste sluttane
+var VMEMO = new Map(), VMEMO_CAP = 20000, TNODES = 0;
+function valueMemo(ch) {
+  var key = SS.serialize(ch);
+  var v = VMEMO.get(key);
+  if (v === undefined) {
+    var e = encodeState(ch);
+    v = netForward(e.planes, e.glob, true).value;
+    TNODES++;
+    if (VMEMO.size > VMEMO_CAP) VMEMO.clear();
+    VMEMO.set(key, v);
+  }
+  return v;
+}
+function turnLeaf(ch, root) {
+  if (ch.winner !== null && ch.winner !== undefined) return ch.winner === root ? 1 : -1;
+  var v = blended(ch, valueMemo(ch));
+  return ch.turn === root ? v : -v;
+}
+function isKill(st_, mv) {
+  var on = SS.occ ? SS.occ(st_, SS.moveDest(st_, mv)) : null;
+  if (!on) return false;
+  for (var i = 0; i < on.length; i++) {
+    var q = on[i];
+    if (q.o != null && q.o !== st_.turn && q.id !== mv.pid) return true;
+  }
+  return false;
+}
+function playOn(ch, mv) {
+  var tok = encode(ch, mv);
+  if (!tok) return null;
+  var g = SS.deserialize(SS.serialize(ch));
+  var m = decode(g, tok);
+  if (!m) return null;
+  SS.applyMove(g, m); SS.settle(g);
+  return { st: g, mv: m };
+}
+function turnCands(ch, d) {
+  var ids = legalIds(ch), real = [];
+  for (var i = 0; i < ids.length; i++) if (ids[i][0] < SPEC_BASE) real.push(ids[i]);
+  if (real.length <= 1) return real;
+  var pol = memoEval(ch).policy;
+  real.sort(function (a, b) { return pol[b[0]] - pol[a[0]]; });
+  var w = TURN_W[Math.min(d, TURN_W.length - 1)];
+  var out = real.slice(0, w);
+  for (var j = w; j < real.length; j++) if (isKill(ch, real[j][1])) out.push(real[j]);
+  return out;
+}
+// Beste sluttverdi (frå root si side) som `ch` kan nå i resten av turen.
+function turnMax(ch, root, d) {
+  if (ch.winner !== null && ch.winner !== undefined) return ch.winner === root ? 1 : -1;
+  if (ch.phase !== 'move' || ch.turn !== root) return turnLeaf(ch, root);
+  if (TNODES >= TURN_NODES) return turnLeaf(ch, root);
+  var cands = turnCands(ch, d);
+  if (!cands.length) {
+    var gp = SS.deserialize(SS.serialize(ch));
+    SS.passRemaining(gp);
+    return turnLeaf(gp, root);
+  }
+  var best = -Infinity;
+  for (var i = 0; i < cands.length; i++) {
+    var c = playOn(ch, cands[i][1]);
+    if (!c) continue;
+    var v = turnMax(c.st, root, d + 1);
+    if (v > best) best = v;
+    if (best >= 1) break;
+  }
+  return best === -Infinity ? turnLeaf(ch, root) : best;
+}
+// Den beste sluttstillinga (ikkje berre verdien) — trengst for TURN_OPP.
+function turnEnd(ch, root, d) {
+  if (ch.winner !== null && ch.winner !== undefined || ch.phase !== 'move' ||
+      ch.turn !== root || TNODES >= TURN_NODES) return { v: turnLeaf(ch, root), st: ch };
+  var cands = turnCands(ch, d);
+  if (!cands.length) {
+    var gp = SS.deserialize(SS.serialize(ch));
+    SS.passRemaining(gp);
+    return { v: turnLeaf(gp, root), st: gp };
+  }
+  var best = null;
+  for (var i = 0; i < cands.length; i++) {
+    var c = playOn(ch, cands[i][1]);
+    if (!c) continue;
+    var r = turnEnd(c.st, root, d + 1);
+    if (!best || r.v > best.v) best = r;
+  }
+  return best || { v: turnLeaf(ch, root), st: ch };
+}
+// Forventa verdi (frå root si side) når motstandaren kastar og spelar sin
+// beste tur (grådig etter policy, sluttstillinga verdsett av nettet).
+// Fjesa vert slegne saman per multimengd (X>III>II-ordninga gjer rekkjefylgja
+// likegyldig): 20 ulike kast i staden for 64.
+var ROLL_CLASSES = null;
+function rollClasses() {
+  if (ROLL_CLASSES) return ROLL_CLASSES;
+  var m = {}, f = rollFaces();
+  for (var i = 0; i < f.length; i++) {
+    var key = f[i].slice().sort().join(',');
+    if (!m[key]) m[key] = { faces: f[i], w: 0 };
+    m[key].w += 1 / f.length;
+  }
+  ROLL_CLASSES = Object.keys(m).map(function (k) { return m[k]; });
+  return ROLL_CLASSES;
+}
+function oppExpect(endSt, root) {
+  if (endSt.winner !== null && endSt.winner !== undefined) return endSt.winner === root ? 1 : -1;
+  if (endSt.phase !== 'roll' || endSt.turn === root) return turnLeaf(endSt, root);
+  var opp = endSt.turn, rc = rollClasses(), sum = 0;
+  for (var i = 0; i < rc.length; i++) {
+    var g = SS.deserialize(SS.serialize(endSt));
+    g.dice = rc[i].faces.slice();
+    g.used = g.dice.map(function (x) { return x === '_'; });
+    g.diceBy = opp; g.phase = 'move';
+    var s = SS.settle(g);
+    var v;
+    if (g.winner != null) v = g.winner === root ? 1 : -1;
+    else if (g.phase !== 'move' || g.turn !== opp) v = turnLeaf(g, root);
+    else {
+      // grådig: motstandaren fylgjer policyen sin gjennom turen
+      var h = g, guard = 0;
+      while (h.phase === 'move' && h.turn === opp && h.winner == null && guard++ < 4) {
+        var cs = turnCands(h, TURN_W.length);
+        if (!cs.length) { h = SS.deserialize(SS.serialize(h)); SS.passRemaining(h); break; }
+        var nx = playOn(h, cs[0][1]);
+        if (!nx) break;
+        h = nx.st;
+      }
+      v = turnLeaf(h, root);
+    }
+    sum += rc[i].w * v;
+  }
+  return sum;
+}
+function turnPick(st_, real) {
+  var root = st_.turn;
+  TNODES = 0;
+  if (VMEMO.size > VMEMO_CAP / 2) VMEMO.clear();
+  var cands = turnCands(st_, 0);
+  var res = [];
+  for (var i = 0; i < cands.length; i++) {
+    var c = playOn(st_, cands[i][1]);
+    if (!c) continue;
+    var r = TURN_OPP > 0 ? turnEnd(c.st, root, 1) : { v: turnMax(c.st, root, 1), st: null };
+    res.push({ aid: cands[i][0], v: r.v, end: r.st, child: c.st, mv: c.mv });
+  }
+  if (!res.length) return null;
+  res.sort(function (a, b) { return b.v - a.v; });
+  if (TURN_OPP > 0) {
+    var k = Math.min(TURN_OPP, res.length);
+    for (var j = 0; j < k; j++) {
+      if (res[j].v >= 1 || res[j].v <= -1) continue;
+      res[j].v = oppExpect(res[j].end, root);
+    }
+    var top = res.slice(0, k).sort(function (a, b) { return b.v - a.v; });
+    res = top.concat(res.slice(k));
+  }
+  var best = res[0];
+  if (CAP_MARGIN > 0) {
+    for (var q = 0; q < res.length; q++) {
+      var x = res[q];
+      if (x.child.winner == null && x.child.kills[root] > st_.kills[root] &&
+          x.v >= best.v - CAP_MARGIN && !opponentCanTakeBack(x.child, x.mv)) {
+        return { aid: x.aid, value: x.v };
+      }
+    }
+  }
+  return { aid: best.aid, value: best.v };
+}
+
 function pick(st_) {
   var ids = legalIds(st_);
   var enc = encodeState(st_);
@@ -789,6 +999,10 @@ function pick(st_) {
   // berre verkelege trekk kan evaluerast (pass/reroll er ikkje stillingar)
   var real = [];
   for (var j = 0; j < ids.length; j++) if (ids[j][0] < SPEC_BASE) real.push(ids[j]);
+  if (TURN_SEARCH > 0 && real.length > 1) {
+    var tp = turnPick(st_, real);
+    if (tp) return tp;
+  }
   if (LA > 0 && real.length > 1) {
     real.sort(function (a, b) { return r.policy[b[0]] - r.policy[a[0]]; });
     var cand = real.slice(0, Math.min(LA + 1, real.length));
@@ -889,6 +1103,10 @@ M.onLine = function (line) {
       out('option name RerollEval type spin default 0 min 0 max 2');
       out('option name RerollMargin type string default 0.0');
       out('option name Material type string default ' + matStr());
+      out('option name TurnSearch type check default ' + (TURN_SEARCH ? 'true' : 'false'));
+      out('option name TurnWidth type string default ' + TURN_W.join(','));
+      out('option name TurnNodes type spin default 400 min 20 max 20000');
+      out('option name TurnOpp type spin default 0 min 0 max 12');
       out('uciok');
     } else if (cmd === 'isready') {
       out('readyok');
@@ -925,6 +1143,22 @@ M.onLine = function (line) {
         }
         else if (onm === 'material') {
           applyMatOption(oval);
+        }
+        else if (onm === 'turnsearch') {
+          TURN_SEARCH = (oval === 'true' || oval === '1') ? 1 : 0;
+        }
+        else if (onm === 'turnwidth') {
+          var tw = oval.split(',').map(function (s) { return parseInt(s, 10); })
+            .filter(function (v) { return !isNaN(v) && v > 0; });
+          if (tw.length) TURN_W = tw.map(function (v) { return Math.min(40, v); });
+        }
+        else if (onm === 'turnnodes') {
+          var tn = parseInt(oval, 10);
+          TURN_NODES = isNaN(tn) ? 400 : Math.max(20, Math.min(20000, tn));
+        }
+        else if (onm === 'turnopp') {
+          var to = parseInt(oval, 10);
+          TURN_OPP = isNaN(to) ? 0 : Math.max(0, Math.min(12, to));
         }
       }
     } else if (cmd === 'position') {

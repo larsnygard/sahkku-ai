@@ -437,6 +437,39 @@ def safe_capture(st, ids, pi):
     return None
 
 
+def record_roll_sample(st, cfg, samples_out, outcome_idx):
+    """Kast-fase-prøve: stillinga ved turstart, FØR terningane er kasta.
+
+    Motoren verdset sluttstillinga etter tursøket (der motstandaren skal
+    kaste) med verdihovudet, men alle vanlege prøver har terningar. Utan
+    desse vert slike stillingar gjetta utanfor treningsfordelinga. Policy-
+    målet er null (ingen handling), so berre verdihovudet lærer av dei.
+    """
+    if not cfg.get("roll_samples", False):
+        return
+    planes, g = FT.encode_state(st)
+    pol = np.zeros(FT.N_ACTIONS, np.float32)
+    samples_out.append((planes.reshape(-1), g, pol, np.float32(0.0)))
+    outcome_idx.append((len(samples_out) - 1, st.turn, True))
+    if cfg.get("side_aug", False):
+        from . import symmetry as SY
+        _pl, _g, _pol, _ = SY.flip_sample(st, pol)
+        samples_out.append((_pl.reshape(-1), _g, _pol, np.float32(0.0)))
+        outcome_idx.append((len(samples_out) - 1, st.turn, True))
+
+
+def sample_pi(pi, rng):
+    """Trekk ei handling med sannsyn π (utforsking i opninga, AlphaZero-stil:
+    argmax over vitjingar gjev same opningslinjer om att og om att)."""
+    r = rng.random() * sum(pi.values())
+    acc = 0.0
+    for a, p in pi.items():
+        acc += p
+        if r <= acc:
+            return a
+    return max(pi, key=pi.get)
+
+
 def dirichlet(rng, alpha, k):
     gs = [rng.gammavariate(alpha, 1.0) for _ in range(k)]
     s = sum(gs) + 1e-12
@@ -548,6 +581,8 @@ def play_selfplay_game(net, device, cfg, rng, samples_out, pred=None):
         if st.winner is not None:
             break
         if st.phase == "roll":
+            if pred is not None and cfg.get("sims", 0) > 0:
+                record_roll_sample(st, cfg, samples_out, outcome_idx)
             E.roll(st, rng.random)
             st.phase = "move"
             if isinstance(rec, dict):
@@ -616,6 +651,8 @@ def play_selfplay_game(net, device, cfg, rng, samples_out, pred=None):
             pi = reweight_aggressive(st, ids, pi)
             legal = list(pi.keys())
             best = max(legal, key=lambda a: pi[a])
+        elif _ply_no < int(cfg.get("explore_plies", 0)):
+            best = sample_pi(pi, rng)
         else:
             # Materialklausa: eit trygt slag som er nær nok beste trekk vert
             # spelt, so policy-måla inneheld slag (sjå safe_capture over).
@@ -684,10 +721,11 @@ def play_selfplay_game(net, device, cfg, rng, samples_out, pred=None):
         # |z| under 1 (label smoothing), so verdihovudet held oppløysing.
         za = float(cfg.get("z_blend", 1.0))     # 1.0 = gamal åtferd
         zc = float(cfg.get("z_clip", 1.0))      # 1.0 = inga klipping
-        for i, side in outcome_idx:
+        for i, side, *roll in outcome_idx:
             pl_, g_, pol_, z_search = samples_out[i]
-            z = za * (1.0 if st.winner == side else -1.0) \
-                + (1.0 - za) * float(z_search)
+            won = 1.0 if st.winner == side else -1.0
+            # kast-fase-prøver har inkje søk å blande inn: reint utfall
+            z = won if roll else za * won + (1.0 - za) * float(z_search)
             samples_out[i] = (pl_, g_, pol_, np.float32(z))
     # Klippinga må gjelde ALLE prøvene: eit parti som ikkje fekk vinnar
     # (max_plies) hoppar over utfallsblokka, og då står søkets eige ±1 att.
@@ -716,10 +754,12 @@ def play_vs_opponent(net, device, cfg, rng, samples_out, pred=None):
     st = E.State(first=rng.randint(0, 1))
     E.opening_roll(st, rng.random)
     outcome_idx = []
+    net_moves = 0
     for _ in range(MAX_PLIES):
         if st.winner is not None:
             break
         if st.phase == "roll":
+            record_roll_sample(st, cfg, samples_out, outcome_idx)
             E.roll(st, rng.random)
             st.phase = "move"
         ids = FT.legal_ids(st)
@@ -775,6 +815,9 @@ def play_vs_opponent(net, device, cfg, rng, samples_out, pred=None):
             # i det USPEGLA partiet, og spegelen byter både sida og vinnaren.
             outcome_idx.append((len(samples_out) - 1, st.turn))
         best = max(legal, key=lambda a: pi[a])
+        if net_moves < int(cfg.get("explore_plies", 0)):
+            best = sample_pi(pi, rng)
+        net_moves += 1
         apply_choice(st, ids, best, rng)
     if outcome_idx and st.winner is not None:
         # Verdimålet: rein utfallsmål er ±1 (AlphaZero), men eit nett på ~15k
@@ -784,10 +827,11 @@ def play_vs_opponent(net, device, cfg, rng, samples_out, pred=None):
         # |z| under 1 (label smoothing), so verdihovudet held oppløysing.
         za = float(cfg.get("z_blend", 1.0))     # 1.0 = gamal åtferd
         zc = float(cfg.get("z_clip", 1.0))      # 1.0 = inga klipping
-        for i, side in outcome_idx:
+        for i, side, *roll in outcome_idx:
             pl_, g_, pol_, z_search = samples_out[i]
-            z = za * (1.0 if st.winner == side else -1.0) \
-                + (1.0 - za) * float(z_search)
+            won = 1.0 if st.winner == side else -1.0
+            # kast-fase-prøver har inkje søk å blande inn: reint utfall
+            z = won if roll else za * won + (1.0 - za) * float(z_search)
             samples_out[i] = (pl_, g_, pol_, np.float32(z))
     # Klippinga må gjelde ALLE prøvene: eit parti som ikkje fekk vinnar
     # (max_plies) hoppar over utfallsblokka, og då står søkets eige ±1 att.
@@ -872,7 +916,7 @@ def run_selfplay(net_path, outdir, device="cuda", games=64, workers=8,
                  aggressive=False, aggressive_fraction=1.0,
                  styles=False, style_fraction=1.0, style_both=None,
                  hand_style="", z_blend=1.0, z_clip=1.0, side_aug=False,
-                 opponent_fraction=1.0):
+                 opponent_fraction=1.0, explore_plies=0, roll_samples=False):
     os.makedirs(outdir, exist_ok=True)
     cfg = {"net": net_path, "device": device, "outdir": outdir,
            "games_per_worker": max(1, games // workers),
@@ -885,6 +929,8 @@ def run_selfplay(net_path, outdir, device="cuda", games=64, workers=8,
            "opponent_fraction": float(opponent_fraction),
            "z_blend": float(z_blend), "z_clip": float(z_clip),
            "side_aug": bool(side_aug),
+           "explore_plies": int(explore_plies),
+           "roll_samples": bool(roll_samples),
            "queen_delay": queen_delay,
            "queen_delay_soldiers": queen_delay_soldiers,
            "max_plies": max_plies, "nesseby": bool(nesseby),
@@ -964,6 +1010,13 @@ if __name__ == "__main__":
     ap.add_argument("--z-blend", type=float, default=1.0)
     ap.add_argument("--z-clip", type=float, default=1.0)
     ap.add_argument("--side-aug", action="store_true")
+    ap.add_argument("--explore-plies", type=int, default=0,
+                    help="sample the played move from pi (instead of argmax) for "
+                         "the first N plies of each game")
+    ap.add_argument("--roll-samples", action="store_true",
+                    help="also record value-only samples at turn start (before the "
+                         "dice are thrown) — the positions the engine's turn search "
+                         "evaluates")
     a = ap.parse_args()
     run_selfplay(a.net, a.outdir, a.device, a.games, a.workers,
                  a.rollouts, a.temp, a.noise_alpha, a.noise_eps, a.seed,
@@ -974,4 +1027,5 @@ if __name__ == "__main__":
                  a.aggressive, a.aggressive_fraction,
                  a.styles, a.style_fraction, a.style_both,
                  z_blend=a.z_blend, z_clip=a.z_clip, side_aug=a.side_aug,
-                 opponent_fraction=a.opponent_fraction)
+                 opponent_fraction=a.opponent_fraction,
+                 explore_plies=a.explore_plies, roll_samples=a.roll_samples)
