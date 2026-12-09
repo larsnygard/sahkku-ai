@@ -25,6 +25,8 @@
 #   tools/train-blanka7.sh                       # 6 syklusar à 300 parti
 #   tools/train-blanka7.sh --cycles 2 --games 100
 #   tools/train-blanka7.sh --hours 8             # stopp mellom syklusar i tide
+#   tools/train-blanka7.sh --cycles 100 --hours 10   # «til i morgon»: så mange
+#                                                # syklusar som rekk, så eksport + benk
 #   DEVICE=cpu tools/train-blanka7.sh            # tving CPU
 #   tools/train-blanka7.sh --dry                 # vis eining/arbeidarar/budsjett, ikkje tren
 #   sbatch tools/train-blanka7.sh                # Slurm (frå repo-rota)
@@ -42,7 +44,8 @@
 # Under Slurm vert tidsbudsjettet rekna frå tida jobben har att, minus
 # reserve til eksport og benk; han stoppar MELLOM syklusar, aldri midt i ein.
 #
-# Når alle syklusane er ferdige: eksport til engines/blanka7-nn.* (namn
+# Når alle syklusane er ferdige — eller tida er ute (utan --resubmit) —
+# vert SISTE FERDIGE syklus eksportert til engines/blanka7-nn.* (namn
 # «BLANKA.7») og benk mot FLOKK L3 (klassisk + Nesseby), med og utan
 # TurnSearch → runs/blanka7_bench.txt. Ingenting vert commita eller pusha.
 set -euo pipefail
@@ -194,16 +197,20 @@ say "training blanka7: $CYCLES cycles × $GAMES games, $WORKERS workers ($CORES 
   --log-every 300 --save-every 450
 unset OMP_NUM_THREADS
 
-CK="checkpoints/blanka7/c${CYCLES}.pt"
-if [ ! -f "$CK" ]; then
-  LAST=$(ls checkpoints/blanka7/c*.pt 2>/dev/null | sed 's/.*\/c\([0-9]*\)\.pt/\1/' | sort -n | tail -1 || true)
-  say "stopped after cycle ${LAST:-0} of $CYCLES (time budget) — run again to continue"
+LAST=$(ls checkpoints/blanka7/c*.pt 2>/dev/null | sed 's/.*\/c\([0-9]*\)\.pt/\1/' | sort -n | tail -1 || true)
+[ -n "$LAST" ] || die "no completed cycle in checkpoints/blanka7/"
+CK="checkpoints/blanka7/c${LAST}.pt"
+if [ "$LAST" -lt "$CYCLES" ]; then
+  say "stopped after cycle $LAST of $CYCLES (time budget)"
   if [ "$RESUBMIT" = 1 ] && [ -n "${SLURM_JOB_ID:-}" ]; then
-    # Slurm har kopiert skriptet: send inn originalen frå repoet att.
+    # Slurm har kopiert skriptet: send inn originalen frå repoet att. Den
+    # siste jobben (alle syklusar ferdige) eksporterer og benkar.
     NEXT=$(sbatch --parsable "$ROOT/tools/train-blanka7.sh" "${ARGS[@]}")
     say "resubmitted as slurm job $NEXT"
+    exit 0
   fi
-  exit 0
+  # Utan --resubmit er tidsgrensa slutten: eksporter det vi har. Ei ny
+  # køyring held fram frå c$LAST og eksporterer på nytt når ho er ferdig.
 fi
 
 say "export $CK -> engines/blanka7-nn (BLANKA.7)"
