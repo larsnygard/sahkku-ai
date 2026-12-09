@@ -604,7 +604,9 @@ def play_selfplay_game(net, device, cfg, rng, samples_out, pred=None):
             _pl, _g, _pol, _ = SY.flip_sample(st, pol)
             samples_out.append((_pl.reshape(-1), _g, _pol, np.float32(z)))
             if pred is not None and cfg.get("sims", 0) > 0:
-                outcome_idx.append((len(samples_out) - 1, 1 - st.turn))
+                # st.turn, ikkje 1 - st.turn: utfallet vert samanlikna med vinnaren
+                # i det USPEGLA partiet, og spegelen byter både sida og vinnaren.
+                outcome_idx.append((len(samples_out) - 1, st.turn))
         # Play the outcome-weighted best action (π), not the raw prior.
         best = max(legal, key=lambda a: pi[a])
         # Aggressiv side: vekt policyen hennar mot slag og framrykk, og vel
@@ -769,7 +771,9 @@ def play_vs_opponent(net, device, cfg, rng, samples_out, pred=None):
             from . import symmetry as SY
             _pl, _g, _pol, _ = SY.flip_sample(st, pol)
             samples_out.append((_pl.reshape(-1), _g, _pol, np.float32(z)))
-            outcome_idx.append((len(samples_out) - 1, 1 - st.turn))
+            # st.turn, ikkje 1 - st.turn: utfallet vert samanlikna med vinnaren
+            # i det USPEGLA partiet, og spegelen byter både sida og vinnaren.
+            outcome_idx.append((len(samples_out) - 1, st.turn))
         best = max(legal, key=lambda a: pi[a])
         apply_choice(st, ids, best, rng)
     if outcome_idx and st.winner is not None:

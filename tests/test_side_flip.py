@@ -119,7 +119,41 @@ def main():
     # massebevaring (float64-sum: float32-summen støyter på 1e-4 over 8282 ledd)
     assert abs(pol.astype(np.float64).sum()
                - SY.flip_policy(pol).astype(np.float64).sum()) < 1e-2
+    check_augmented_value_targets()
     print("symmetri OK — side-augmentering kan slåast på (--side-aug)")
+
+
+class _FlatPred:
+    def predict(self, states):
+        n = len(states)
+        return (np.full((n, FT.N_ACTIONS), 1.0 / FT.N_ACTIONS, np.float32),
+                np.zeros(n, np.float32))
+
+
+def check_augmented_value_targets():
+    """Spegla prøve skal ha SAME z som originalen: sida-i-trekket og vinnaren
+    vert båe bytte, so utfallet frå sida-i-trekket sin POV er uendra."""
+    from sahkku_ai import selfplay as SP
+    base = {"sims": 4, "leaf_batch": 4, "c_puct": 1.6, "temp": 1.0,
+            "noise_alpha": 0.0, "noise_eps": 0.0, "queen_delay": -1,
+            "max_plies": 400, "side_aug": True, "z_blend": 1.0, "z_clip": 1.0,
+            "opponent": "punisher"}
+    for name, play in (("sjølvspel", SP.play_selfplay_game),
+                       ("mot motstandar", SP.play_vs_opponent)):
+        for seed in range(20):
+            out = []
+            if play(None, "cpu", dict(base), random.Random(seed), out,
+                    _FlatPred()) is not None:
+                break
+        else:
+            raise AssertionError(f"{name}: inga avgjort parti på 20 frø")
+        assert len(out) % 2 == 0 and out
+        bad = sum(1 for i in range(0, len(out), 2)
+                  if float(out[i][3]) != float(out[i + 1][3]))
+        print(f"{name}: {len(out) // 2} par, {bad} med ulik z")
+        if bad:
+            print(f"FEIL: {name}: spegla prøver har anna verdimål enn originalen")
+            sys.exit(1)
 
 
 if __name__ == "__main__":
