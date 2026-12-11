@@ -1,0 +1,24 @@
+=== BLANKA.7 classic vs FLOKK L3 ===
+SUM: A=16  B=24  uavgjort=0  av 40  (236 s)
+  A som Menn: 8-12
+  A som Giera: 8-12
+  A-poengsum: 40.0 %  (seier=1, uavgjort=0,5)
+
+=== BLANKA.7 classic+TurnSearch vs FLOKK L3 ===
+SUM: A=29  B=11  uavgjort=0  av 40  (1053 s)
+  A som Menn: 15-5
+  A som Giera: 14-6
+  A-poengsum: 72.5 %  (seier=1, uavgjort=0,5)
+
+=== BLANKA.7 nesseby vs FLOKK L3 ===
+SUM: A=15  B=25  uavgjort=0  av 40  (237 s)
+  A som Menn: 7-13
+  A som Giera: 8-12
+  A-poengsum: 37.5 %  (seier=1, uavgjort=0,5)
+
+=== BLANKA.7 nesseby+TurnSearch vs FLOKK L3 ===
+SUM: A=18  B=22  uavgjort=0  av 40  (927 s)
+  A som Menn: 11-9
+  A som Giera: 7-13
+  A-poengsum: 45.0 %  (seier=1, uavgjort=0,5)
+
