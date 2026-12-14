@@ -81,6 +81,18 @@ ENG_AGE=$(( $(date +%s) - $(git log -1 --format=%ct origin/main -- "engines/${RU
 # standardane — Nesseby 30 mot standardmotoren + klassisk nivå 3 40.
 SPEC_FILE="runs/${RUN}_bench.txt"
 SPEC=$(cat "$SPEC_FILE" 2>/dev/null | head -1 | tr -d ' ')
+# Gjer forsvarsrekkje: treningsboksen kan ha pusha ein RAPPORT (headerlinjer
+# som '=== BLANKA.7 classic vs FLOKK L3 ===') i staden for ein SPEC-på ('base:30,
+# classic3:40'). Ein header-token er uløysbar og gir 'ingen benk spelte' -> porten
+# døyr. Gyldig spec = berre kjende motar:token (base, classic3[n], engine-id).
+if [ -n "$SPEC" ]; then
+  case "$SPEC" in
+    *"==="*) SPEC="" ; say "benk: SPEC-fila ser ut som ein rapport — brukar standard" ;;
+    *)  bad=$(echo "$SPEC" | tr ',' '\n' | sed 's/:[0-9]*$//' \
+          | grep -vE '^(base|classic3n?|classic[0-9]+|nais[0-9.]+|ail[0-9.]+|kaiser[0-9]+|blanka[0-9]+|classic)$' | head -1)
+        [ -n "$bad" ] && { say "benk: SPEC-token '$bad' er ukjend — brukar standard (var: $SPEC)"; SPEC=""; } ;;
+  esac
+fi
 # KORT benk under aktiv køyring: sjekkpunkt kjem kvart 12.-24. minutt, og ein
 # full benk blir alltid avløyst før han blir ferdig. Kort = 12 nesseby-parti
 # mot standardmotoren — og berre FULL benk kan gjere motoren til standardmotor.
