@@ -254,3 +254,66 @@
 - standardmotor: nei — nais7 står
 - S-UCI: 168 pass, 0 fail
 - deploy:   live no:   v1.60.0
+
+**kaiser1 er publisert** — v1.62.0
+- Nesseby mot nais7: **6.7 %** (n=30)
+- klassisk nivå 3: **15.0 %** (n=40)
+- standardmotor: nei — nais7 står
+- S-UCI: 168 pass, 0 fail
+- deploy:   live no:   v1.62.0
+
+**kaiser1 er publisert** — v1.66.0
+- Nesseby mot nais7: **6.7 %** (n=30)
+- klassisk nivå 3: **15.0 %** (n=40)
+- standardmotor: nei — nais7 står
+- S-UCI: 168 pass, 0 fail
+- deploy:   live no:   v1.66.0
+
+**kaiser1 er publisert** — v1.68.0
+- Nesseby mot nais7: **6.7 %** (n=30)
+- klassisk nivå 3: **15.0 %** (n=40)
+- standardmotor: nei — nais7 står
+- S-UCI: 168 pass, 0 fail
+- deploy:   live no:   v1.68.0
+
+**kaiser1 er publisert** — v1.70.0
+- Nesseby mot nais7: **6.7 %** (n=30)
+- klassisk nivå 3: **15.0 %** (n=40)
+- standardmotor: nei — nais7 står
+- S-UCI: 168 pass, 0 fail
+- deploy:   live no:   v1.70.0
+
+**kaiser1 er publisert** — v1.72.0
+- Nesseby mot nais7: **6.7 %** (n=30)
+- klassisk nivå 3: **15.0 %** (n=40)
+- standardmotor: nei — nais7 står
+- S-UCI: 168 pass, 0 fail
+- deploy:   live no:   v1.72.0
+
+**kaiser1 er publisert** — v1.74.0
+- Nesseby mot nais7: **6.7 %** (n=30)
+- klassisk nivå 3: **15.0 %** (n=40)
+- standardmotor: nei — nais7 står
+- S-UCI: 168 pass, 0 fail
+- deploy:   live no:   v1.74.0
+
+**kaiser1 er publisert** — v1.76.0
+- Nesseby mot nais7: **6.7 %** (n=30)
+- klassisk nivå 3: **15.0 %** (n=40)
+- standardmotor: nei — nais7 står
+- S-UCI: 168 pass, 0 fail
+- deploy:   live no:   v1.76.0
+
+**kaiser1 er publisert** — v1.78.0
+- Nesseby mot nais7: **6.7 %** (n=30)
+- klassisk nivå 3: **15.0 %** (n=40)
+- standardmotor: nei — nais7 står
+- S-UCI: 168 pass, 0 fail
+- deploy:   live no:   v1.78.0
+
+**kaiser1 er publisert** — v1.80.0
+- Nesseby mot nais7: **6.7 %** (n=30)
+- klassisk nivå 3: **15.0 %** (n=40)
+- standardmotor: nei — nais7 står
+- S-UCI: 168 pass, 0 fail
+- deploy:   live no:   v1.80.0
